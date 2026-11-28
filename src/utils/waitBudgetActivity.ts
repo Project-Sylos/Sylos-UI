@@ -106,7 +106,9 @@ function fsActivityLabel(
 ): string {
   switch (phase) {
     case "discovery":
-      return kind === "folder" ? "Discovering folders" : "Discovering files";
+      return kind === "folder"
+        ? "Discovering items in folders"
+        : "Discovering files";
     case "copy":
       if (kind === "folder") return "Copying folders";
       if (kind === "file") return "Copying files";

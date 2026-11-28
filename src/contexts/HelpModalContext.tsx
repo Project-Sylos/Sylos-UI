@@ -15,6 +15,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import TipsLibraryModal from "../components/TipsLibraryModal";
+import MigrationHowItWorksModal from "../components/MigrationHowItWorksModal";
+import { MIGRATION_HOW_IT_WORKS } from "../utils/migrationHowItWorksCopy";
 import "../components/ConfirmDialog.css";
 import "../components/HelpModal.css";
 
@@ -32,6 +34,8 @@ type HelpModalContextValue = {
   closeHelp: () => void;
   openTipsLibrary: () => void;
   closeTipsLibrary: () => void;
+  openMigrationHowItWorks: () => void;
+  closeMigrationHowItWorks: () => void;
 };
 
 const HelpModalContext = createContext<HelpModalContextValue | null>(null);
@@ -39,6 +43,7 @@ const HelpModalContext = createContext<HelpModalContextValue | null>(null);
 export function HelpModalProvider({ children }: { children: ReactNode }) {
   const [payload, setPayload] = useState<HelpModalPayload | null>(null);
   const [tipsOpen, setTipsOpen] = useState(false);
+  const [howItWorksOpen, setHowItWorksOpen] = useState(false);
 
   const openHelp = useCallback((p: HelpModalPayload) => {
     setPayload(p);
@@ -56,6 +61,14 @@ export function HelpModalProvider({ children }: { children: ReactNode }) {
     setTipsOpen(false);
   }, []);
 
+  const openMigrationHowItWorks = useCallback(() => {
+    setHowItWorksOpen(true);
+  }, []);
+
+  const closeMigrationHowItWorks = useCallback(() => {
+    setHowItWorksOpen(false);
+  }, []);
+
   useEffect(() => {
     if (!payload) return;
     const onKey = (e: KeyboardEvent) => {
@@ -67,7 +80,14 @@ export function HelpModalProvider({ children }: { children: ReactNode }) {
 
   return (
     <HelpModalContext.Provider
-      value={{ openHelp, closeHelp, openTipsLibrary, closeTipsLibrary }}
+      value={{
+        openHelp,
+        closeHelp,
+        openTipsLibrary,
+        closeTipsLibrary,
+        openMigrationHowItWorks,
+        closeMigrationHowItWorks,
+      }}
     >
       {children}
       {payload && (
@@ -97,6 +117,10 @@ export function HelpModalProvider({ children }: { children: ReactNode }) {
         </div>
       )}
       <TipsLibraryModal open={tipsOpen} onClose={closeTipsLibrary} />
+      <MigrationHowItWorksModal
+        open={howItWorksOpen}
+        onClose={closeMigrationHowItWorks}
+      />
     </HelpModalContext.Provider>
   );
 }
@@ -139,7 +163,7 @@ const HELP_LINKS: HelpLink[] = [
 
 /** Default Help body with wiki links plus Tips library entry. */
 export function DefaultHelpBody() {
-  const { openTipsLibrary, closeHelp } = useHelpModal();
+  const { openTipsLibrary, openMigrationHowItWorks, closeHelp } = useHelpModal();
 
   return (
     <div className="help-modal__links">
@@ -158,6 +182,26 @@ export function DefaultHelpBody() {
           <span className="help-modal__link-title">Tips</span>
           <span className="help-modal__link-description">
             Browse, restore, or reset contextual help tips
+          </span>
+        </span>
+      </button>
+      <button
+        type="button"
+        className="help-modal__link-row help-modal__link-row--button"
+        onClick={() => {
+          closeHelp();
+          openMigrationHowItWorks();
+        }}
+      >
+        <span className="help-modal__brand-icon" aria-hidden="true">
+          <BookOpen size={20} strokeWidth={1.8} />
+        </span>
+        <span className="help-modal__link-copy">
+          <span className="help-modal__link-title">
+            {MIGRATION_HOW_IT_WORKS.helpRowTitle}
+          </span>
+          <span className="help-modal__link-description">
+            {MIGRATION_HOW_IT_WORKS.helpRowDescription}
           </span>
         </span>
       </button>

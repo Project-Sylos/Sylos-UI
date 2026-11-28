@@ -34,6 +34,7 @@ import {
   getPathReviewStepperState,
   type PathReviewLifecycleStep,
 } from "../utils/pathReviewPhase";
+import { sectionNavigationPath } from "../utils/migrationNavigation";
 import {
   fetchLiveMigrations,
   softStopMigrationsById,
@@ -244,26 +245,6 @@ function sectionIcon(visual: SectionVisual) {
   }
 }
 
-/** Page for a clicked section, following the Resume open pattern per section. */
-function sectionTargetPath(
-  statusData: MigrationStatusResponse,
-  step: PathReviewLifecycleStep
-): string {
-  const id = statusData.id;
-  const phase = getMigrationPhase(statusData);
-  switch (step) {
-    case "discover":
-      return `/path-review/${id}`;
-    case "copy":
-      if (phase === "awaiting-traversal-review") return `/path-review/${id}/copy-plan`;
-      if (phase.startsWith("copy-")) return `/progress-monitor/${id}?mode=copy`;
-      return `/path-review/${id}`;
-    case "remove":
-      if (phase.startsWith("delete-")) return `/progress-monitor/${id}?mode=delete`;
-      return `/path-review/${id}/source-cleanup`;
-  }
-}
-
 /** Migration id + section from the current route, for highlighting. */
 function routeMigration(location: { pathname: string; search: string }): {
   id: string | null;
@@ -455,7 +436,7 @@ export default function Sidebar() {
           Boolean(statusData.sourceRoot),
       });
       applyServerRoots(statusData.sourceRoot, statusData.destinationRoot, true);
-      navigate(sectionTargetPath(statusData, step));
+      navigate(sectionNavigationPath(statusData, step));
     } catch (err) {
       console.error("Failed to open migration from sidebar", err);
     } finally {

@@ -180,11 +180,17 @@ type WorkingOnRow = {
   settled?: "success" | "fail";
 };
 
-/** Stable Working-on stack: keep prior positions; append newcomers at the bottom; drop cleared. */
+/**
+ * Stable Working-on stack: keep prior positions; append newcomers at the bottom.
+ * When frozen (Shift/Ctrl held), keep finished rows in place with last known status
+ * so the list does not jump vertically; times/status still refresh for live rows.
+ */
 function mergeWorkingOnStack(
   active: InFlightTask[] | undefined,
   settled: SettledInFlightTask[] | undefined,
-  prevOrder: string[]
+  prevOrder: string[],
+  prevRows: WorkingOnRow[],
+  frozen: boolean
 ): { rows: WorkingOnRow[]; order: string[] } {
   const byId = new Map<string, WorkingOnRow>();
   for (const t of settled ?? []) {
@@ -215,13 +221,36 @@ function mergeWorkingOnStack(
     });
   }
   const alive = new Set(byId.keys());
+  if (frozen) {
+    const prevById = new Map(prevRows.map((r) => [r.nodeId, r]));
+    const order = [...prevOrder];
+    const seen = new Set(order);
+    for (const id of alive) {
+      if (!seen.has(id)) {
+        order.push(id);
+        seen.add(id);
+      }
+    }
+    const rows = order.map((id) => {
+      const live = byId.get(id);
+      if (live) return live;
+      const prev = prevById.get(id);
+      if (prev) {
+        return prev.settled ? prev : { ...prev, settled: "fail" as const };
+      }
+      return {
+        nodeId: id,
+        settled: "fail" as const,
+      };
+    });
+    return { rows, order };
+  }
   const order = prevOrder.filter((id) => alive.has(id));
   const seen = new Set(order);
   const newcomers: string[] = [];
   for (const id of alive) {
     if (!seen.has(id)) newcomers.push(id);
   }
-  // Oldest among the new batch first so they sit higher in the appended block.
   newcomers.sort(
     (a, b) => (byId.get(b)?.leaseAgeMs ?? 0) - (byId.get(a)?.leaseAgeMs ?? 0)
   );
@@ -392,32 +421,71 @@ function InFlightRow({
   );
 }
 
+/** Initial Working-on window; scroll near the bottom to reveal more of this tick's snapshot. */
+const INFLIGHT_WINDOW_INITIAL = 100;
+const INFLIGHT_WINDOW_STEP = 100;
+
 function InFlightTaskList({
   activeTasks,
   settledTasks,
   pollSkewMs = 0,
   cancellingIds,
   onCancel,
+  freezeReorder = false,
 }: {
   activeTasks?: InFlightTask[];
   settledTasks?: SettledInFlightTask[];
   pollSkewMs?: number;
   cancellingIds?: Set<string>;
   onCancel?: (nodeId: string) => void;
+  /** When true (Shift/Ctrl held), keep vertical positions; still refresh times/status. */
+  freezeReorder?: boolean;
 }) {
   const stackOrderRef = useRef<string[]>([]);
+  const stackRowsRef = useRef<WorkingOnRow[]>([]);
+  const listRef = useRef<HTMLUListElement | null>(null);
+  const [visibleCount, setVisibleCount] = useState(INFLIGHT_WINDOW_INITIAL);
   const { rows, order } = mergeWorkingOnStack(
     activeTasks,
     settledTasks,
-    stackOrderRef.current
+    stackOrderRef.current,
+    stackRowsRef.current,
+    freezeReorder
   );
   stackOrderRef.current = order;
+  stackRowsRef.current = rows;
+
+  useEffect(() => {
+    setVisibleCount((n) => {
+      if (rows.length === 0) return INFLIGHT_WINDOW_INITIAL;
+      return Math.min(Math.max(n, INFLIGHT_WINDOW_INITIAL), rows.length);
+    });
+  }, [rows.length]);
+
   if (rows.length === 0) {
     return <p className="progress-monitor__inflight-empty">Idle</p>;
   }
+
+  const shown = rows.slice(0, visibleCount);
+  const hidden = Math.max(0, rows.length - shown.length);
+
   return (
-    <ul className="progress-monitor__inflight-list">
-      {rows.map((t) => (
+    <ul
+      ref={listRef}
+      className={`progress-monitor__inflight-list${
+        freezeReorder ? " progress-monitor__inflight-list--frozen" : ""
+      }`}
+      onScroll={(e) => {
+        const el = e.currentTarget;
+        if (hidden <= 0) return;
+        if (el.scrollTop + el.clientHeight >= el.scrollHeight - 24) {
+          setVisibleCount((n) =>
+            Math.min(rows.length, n + INFLIGHT_WINDOW_STEP)
+          );
+        }
+      }}
+    >
+      {shown.map((t) => (
         <InFlightRow
           key={t.nodeId}
           task={t}
@@ -426,6 +494,11 @@ function InFlightTaskList({
           onCancel={onCancel}
         />
       ))}
+      {hidden > 0 ? (
+        <li className="progress-monitor__inflight-more" aria-hidden>
+          Scroll for {hidden.toLocaleString()} more
+        </li>
+      ) : null}
     </ul>
   );
 }
@@ -1553,37 +1626,67 @@ export default function ProgressMonitor() {
   }, [logLines, logFilter]);
 
   const inflightSides = useMemo(() => {
-    const take = (list?: InFlightTask[] | null, limit = 8) =>
-      Array.isArray(list) ? list.slice(0, limit) : [];
+    const take = (list?: InFlightTask[] | null) =>
+      Array.isArray(list) ? list : [];
+    const leased = (m?: QueueMetrics | null, listed = 0) => {
+      const n = queueMetricNumber(m?.inProgress ?? m?.in_progress);
+      return n > 0 ? n : listed;
+    };
     if (showDeleteUI) {
+      const source = take(queueMetrics?.delete?.activeTasks);
       return {
-        source: take(queueMetrics?.delete?.activeTasks),
+        source,
         destination: [] as InFlightTask[],
         sourceSettled: settledFlash.source,
         destinationSettled: [] as SettledInFlightTask[],
+        sourceLeased: leased(queueMetrics?.delete, source.length),
+        destinationLeased: 0,
       };
     }
     if (showCopyUI) {
+      const destination = take(queueMetrics?.copy?.activeTasks);
       return {
         source: [] as InFlightTask[],
-        destination: take(queueMetrics?.copy?.activeTasks, 12),
+        destination,
         sourceSettled: [] as SettledInFlightTask[],
         destinationSettled: settledFlash.destination,
+        sourceLeased: 0,
+        destinationLeased: leased(queueMetrics?.copy, destination.length),
       };
     }
+    const source = take(queueMetrics?.srcTraversal?.activeTasks);
+    const destination = take(queueMetrics?.dstTraversal?.activeTasks);
     return {
-      source: take(queueMetrics?.srcTraversal?.activeTasks),
-      destination: take(queueMetrics?.dstTraversal?.activeTasks),
+      source,
+      destination,
       sourceSettled: settledFlash.source,
       destinationSettled: settledFlash.destination,
+      sourceLeased: leased(queueMetrics?.srcTraversal, source.length),
+      destinationLeased: leased(queueMetrics?.dstTraversal, destination.length),
     };
   }, [queueMetrics, showCopyUI, showDeleteUI, settledFlash]);
 
   const inflightSourceCount =
-    inflightSides.source.length + inflightSides.sourceSettled.length;
+    inflightSides.sourceLeased + inflightSides.sourceSettled.length;
   const inflightDestinationCount =
-    inflightSides.destination.length + inflightSides.destinationSettled.length;
+    inflightSides.destinationLeased + inflightSides.destinationSettled.length;
   const inflightTaskCount = inflightSourceCount + inflightDestinationCount;
+
+  const [inflightFreezeReorder, setInflightFreezeReorder] = useState(false);
+  useEffect(() => {
+    const sync = (e: KeyboardEvent) => {
+      setInflightFreezeReorder(e.shiftKey || e.ctrlKey || e.metaKey);
+    };
+    const clear = () => setInflightFreezeReorder(false);
+    window.addEventListener("keydown", sync);
+    window.addEventListener("keyup", sync);
+    window.addEventListener("blur", clear);
+    return () => {
+      window.removeEventListener("keydown", sync);
+      window.removeEventListener("keyup", sync);
+      window.removeEventListener("blur", clear);
+    };
+  }, []);
 
   const workingPhase = showDeleteUI
     ? "delete"
@@ -2541,6 +2644,14 @@ export default function ProgressMonitor() {
                     {activityChip.label}
                   </span>
                 ) : null}
+                {inflightFreezeReorder ? (
+                  <span
+                    className="progress-monitor__inflight-freeze"
+                    title="List order paused while Shift or Ctrl is held. Times and status still update."
+                  >
+                    Order paused
+                  </span>
+                ) : null}
               </summary>
               <div className="progress-monitor__inflight-body">
                 {showDeleteUI ? (
@@ -2559,6 +2670,7 @@ export default function ProgressMonitor() {
                       pollSkewMs={pollSkewMs}
                       cancellingIds={cancellingIds}
                       onCancel={handleCancelInFlight}
+                      freezeReorder={inflightFreezeReorder}
                     />
                   </div>
                 ) : showCopyUI ||
@@ -2587,6 +2699,7 @@ export default function ProgressMonitor() {
                       pollSkewMs={pollSkewMs}
                       cancellingIds={cancellingIds}
                       onCancel={handleCancelInFlight}
+                      freezeReorder={inflightFreezeReorder}
                     />
                   </div>
                 ) : (
@@ -2606,6 +2719,7 @@ export default function ProgressMonitor() {
                         pollSkewMs={pollSkewMs}
                         cancellingIds={cancellingIds}
                         onCancel={handleCancelInFlight}
+                        freezeReorder={inflightFreezeReorder}
                       />
                     </div>
                     <div className="progress-monitor__inflight-pane-gap" aria-hidden="true" />
@@ -2624,6 +2738,7 @@ export default function ProgressMonitor() {
                         pollSkewMs={pollSkewMs}
                         cancellingIds={cancellingIds}
                         onCancel={handleCancelInFlight}
+                        freezeReorder={inflightFreezeReorder}
                       />
                     </div>
                   </div>

@@ -68,7 +68,7 @@ describe("workingOnActivityChip", () => {
       activeTasks: [{ taskType: "src-traversal", itemKind: "folder" }],
     });
     expect(chip?.tone).toBe("fs");
-    expect(chip?.label).toBe("Discovering folders");
+    expect(chip?.label).toBe("Discovering items in folders");
   });
 
   it("maps pull-heavy intervals to pulling language", () => {

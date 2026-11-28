@@ -2,6 +2,7 @@ import {
   getMigrationPhase,
   type MigrationStatusResponse,
 } from "../types/migrations";
+import type { PathReviewLifecycleStep } from "./pathReviewPhase";
 
 /** Progress-monitor mode query for a lifecycle phase. */
 export function progressMonitorModeForPhase(
@@ -26,6 +27,40 @@ export function progressMonitorModeForPhase(
     return "delete";
   }
   return "discovery";
+}
+
+function progressMonitorPath(
+  migrationId: string,
+  mode: "discovery" | "copy" | "delete"
+): string {
+  return `/progress-monitor/${migrationId}?mode=${mode}`;
+}
+
+function isDiscoveryRunPhase(phase: string): boolean {
+  return (
+    phase === "traversal-in-progress" ||
+    phase === "traversal-suspended" ||
+    phase === "traversal-finalizing" ||
+    phase === "traversal-finalize-failed"
+  );
+}
+
+function isCopyRunPhase(phase: string): boolean {
+  return (
+    phase === "copy-in-progress" ||
+    phase === "copy-suspended" ||
+    phase === "copy-finalizing" ||
+    phase === "copy-finalize-failed"
+  );
+}
+
+function isDeleteRunPhase(phase: string): boolean {
+  return (
+    phase === "delete-in-progress" ||
+    phase === "delete-suspended" ||
+    phase === "delete-finalizing" ||
+    phase === "delete-finalize-failed"
+  );
 }
 
 /**
@@ -58,7 +93,7 @@ export function navigationPathForStatus(
     case "delete-finalize-failed":
     case "failed": {
       const mode = progressMonitorModeForPhase(phase);
-      return `/progress-monitor/${migrationId}?mode=${mode}`;
+      return progressMonitorPath(migrationId, mode);
     }
     case "roots-set":
     case "filters-set":
@@ -68,6 +103,54 @@ export function navigationPathForStatus(
   }
 
   return `/summary`;
+}
+
+/**
+ * Sidebar Discover / Copy / Remove target for a migration phase.
+ * Matches resume open for the active stage: mid-run → progress monitor;
+ * review/plan → the matching review page (not a later stage's review).
+ */
+export function sectionNavigationPath(
+  statusData: Pick<MigrationStatusResponse, "id" | "phase" | "status">,
+  step: PathReviewLifecycleStep
+): string {
+  const migrationId = statusData.id;
+  const phase = getMigrationPhase(statusData);
+
+  switch (step) {
+    case "discover":
+      if (isDiscoveryRunPhase(phase) || phase === "failed") {
+        return progressMonitorPath(migrationId, "discovery");
+      }
+      return `/path-review/${migrationId}`;
+    case "copy":
+      if (phase === "awaiting-traversal-review") {
+        return `/path-review/${migrationId}/copy-plan`;
+      }
+      if (isCopyRunPhase(phase)) {
+        return progressMonitorPath(migrationId, "copy");
+      }
+      if (
+        phase === "awaiting-copy-review" ||
+        isDeleteRunPhase(phase) ||
+        phase === "awaiting-delete-review"
+      ) {
+        return `/path-review/${migrationId}`;
+      }
+      // Discovery still running or setup: same as resume (do not open copy-plan early).
+      return navigationPathForStatus(statusData);
+    case "remove":
+      if (isDeleteRunPhase(phase)) {
+        return progressMonitorPath(migrationId, "delete");
+      }
+      if (
+        phase === "awaiting-copy-review" ||
+        phase === "awaiting-delete-review"
+      ) {
+        return `/path-review/${migrationId}/source-cleanup`;
+      }
+      return navigationPathForStatus(statusData);
+  }
 }
 
 /** True when the migration has progressed past root/filter setup. */

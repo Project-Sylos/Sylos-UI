@@ -6,7 +6,9 @@ import PageContainer from "../components/PageContainer";
 import CloudConnectionIssues from "../components/CloudConnectionIssues";
 import HelpTooltip from "../components/HelpTooltip";
 import StorageMeter from "../components/StorageMeter";
+import { useHelpModal } from "../contexts/HelpModalContext";
 import { useSelection } from "../context/SelectionContext";
+import { MIGRATION_HOW_IT_WORKS } from "../utils/migrationHowItWorksCopy";
 import {
   getMigrationStatus,
   renameMigration,
@@ -66,6 +68,7 @@ function computeDefaultName(
 export default function MigrationSummary() {
   const navigate = useNavigate();
   const { source, destination, migration, updateMigration } = useSelection();
+  const { openMigrationHowItWorks } = useHelpModal();
   const [checkingConnections, setCheckingConnections] = useState(false);
   const [connectionIssues, setConnectionIssues] = useState<CloudConnectionCheckResult[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -443,6 +446,13 @@ export default function MigrationSummary() {
           start discovery to build a migration plan. Exclusion filters are
           applied later during path review.
         </p>
+        <button
+          type="button"
+          className="migration-summary__how-it-works"
+          onClick={() => openMigrationHowItWorks()}
+        >
+          {MIGRATION_HOW_IT_WORKS.ctaLabel}
+        </button>
       </header>
 
       {migration.migrationId && (sourceConfigured || destinationConfigured) && (

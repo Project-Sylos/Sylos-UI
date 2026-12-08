@@ -565,6 +565,8 @@ export interface StorageInfo {
   usedBytes?: number;
   freeBytes?: number;
   source?: string;
+  /** Best-effort values (e.g. SFTP); UI should label as a rough estimate. */
+  estimated?: boolean;
 }
 
 /** Best-effort free/total capacity for a service root or cloud account. */

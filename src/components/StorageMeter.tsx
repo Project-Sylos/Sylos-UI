@@ -1,3 +1,4 @@
+import HelpTooltip from "./HelpTooltip";
 import { formatBytes } from "../utils/formatBytes";
 import "./StorageMeter.css";
 
@@ -7,6 +8,8 @@ export type StorageMeterInfo = {
   totalBytes?: number | null;
   usedBytes?: number | null;
   freeBytes?: number | null;
+  estimated?: boolean;
+  source?: string;
 };
 
 export type StorageMeterProps = StorageMeterInfo & {
@@ -15,6 +18,8 @@ export type StorageMeterProps = StorageMeterInfo & {
   className?: string;
   /** Optional note under the meter (e.g. low free-space warning). */
   note?: string | null;
+  /** Tip for estimated / SFTP capacity caveats. */
+  estimateTipId?: string;
 };
 
 /**
@@ -27,9 +32,11 @@ export default function StorageMeter({
   totalBytes,
   usedBytes,
   freeBytes,
+  estimated = false,
   mounted = true,
   className,
   note,
+  estimateTipId = "storage-sftp-estimate",
 }: StorageMeterProps) {
   if (available === false) {
     return null;
@@ -37,9 +44,17 @@ export default function StorageMeter({
 
   const rootClass = ["storage-meter", className].filter(Boolean).join(" ");
 
+  const estimateBadge = estimated ? (
+    <div className="storage-meter__estimate">
+      <span className="storage-meter__estimate-label">Rough estimate</span>
+      <HelpTooltip tipId={estimateTipId} position="above" />
+    </div>
+  ) : null;
+
   if (unlimited) {
     return (
       <div className={rootClass} aria-live="polite">
+        {estimateBadge}
         <div className="storage-meter__stats">Unlimited storage</div>
         {note ? <div className="storage-meter__note">{note}</div> : null}
       </div>
@@ -54,6 +69,7 @@ export default function StorageMeter({
   if (!mounted) {
     return (
       <div className={rootClass} aria-live="polite">
+        {estimateBadge}
         <div className="storage-meter__stats">{formatBytes(total)} total capacity</div>
         {note ? <div className="storage-meter__note">{note}</div> : null}
       </div>
@@ -66,6 +82,7 @@ export default function StorageMeter({
 
   return (
     <div className={rootClass} aria-live="polite">
+      {estimateBadge}
       <div className="storage-meter__track" role="presentation" aria-hidden="true">
         <div className="storage-meter__fill" style={{ width: `${usedPct}%` }} />
       </div>

@@ -45,6 +45,19 @@
   color: var(--text-muted);
 }
 
+.storage-meter__estimate {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.storage-meter__estimate-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--text-muted);
+}
+
 :root[data-theme="quartz"] .storage-meter__track {
   background: rgba(
     var(--color-base-slate-r),

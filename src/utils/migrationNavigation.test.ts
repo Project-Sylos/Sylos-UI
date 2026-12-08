@@ -42,6 +42,15 @@ describe("sectionNavigationPath", () => {
     ).toBe("/path-review/mig-1");
   });
 
+  it("Discover before discovery starts opens migration summary (root setup)", () => {
+    expect(sectionNavigationPath(status("roots-set"), "discover")).toBe(
+      "/summary"
+    );
+    expect(sectionNavigationPath(status("filters-set"), "discover")).toBe(
+      "/summary"
+    );
+  });
+
   it("Copy before copy starts (post-discovery) opens copy plan", () => {
     expect(
       sectionNavigationPath(status("awaiting-traversal-review"), "copy")

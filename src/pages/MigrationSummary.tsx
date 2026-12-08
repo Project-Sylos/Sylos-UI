@@ -44,6 +44,7 @@ import {
   LocalOsSubtype,
   detectHostLocalOs,
   isLocalFilesystemService,
+  needsPathCheckOsSubtype,
   providerIdFromService,
   resolvePathCheckTargetFromEndpoints,
   supportsWindowsCompatOverlay,
@@ -54,6 +55,10 @@ const LOCAL_OS_CHECKS_ON_NOTE =
   "We'll flag names this OS would reject, so you can fix them before copy.";
 const LOCAL_OS_CHECKS_OFF_NOTE =
   "Same OS as source, so destination name checks are skipped.";
+
+function defaultOsForService(service: { type?: string; id?: string } | undefined, hostOs: LocalOsSubtype): LocalOsSubtype {
+  return isLocalFilesystemService(service) ? hostOs : "linux";
+}
 
 function computeDefaultName(
   source?: { service?: { displayName?: string }; root?: Folder },
@@ -90,8 +95,8 @@ export default function MigrationSummary() {
   const [srcStorage, setSrcStorage] = useState<StorageInfo | null>(null);
   const [starting, setStarting] = useState(false);
 
-  const sourceIsLocal = isLocalFilesystemService(source?.service);
-  const destinationIsLocal = isLocalFilesystemService(destination?.service);
+  const sourceNeedsOs = needsPathCheckOsSubtype(source?.service);
+  const destinationNeedsOs = needsPathCheckOsSubtype(destination?.service);
   const sourceProviderId = useMemo(
     () => providerIdFromService(source?.service),
     [source?.service]
@@ -106,24 +111,24 @@ export default function MigrationSummary() {
       resolvePathCheckTargetFromEndpoints({
         sourceProvider: sourceProviderId,
         destinationProvider: destinationProviderId,
-        sourceIsLocal,
-        destinationIsLocal,
-        sourceLocalOs,
-        destinationLocalOs,
+        sourceHasOsSubtype: sourceNeedsOs,
+        destinationHasOsSubtype: destinationNeedsOs,
+        sourceOs: sourceLocalOs,
+        destinationOs: destinationLocalOs,
       }),
     [
       sourceProviderId,
       destinationProviderId,
-      sourceIsLocal,
-      destinationIsLocal,
+      sourceNeedsOs,
+      destinationNeedsOs,
       sourceLocalOs,
       destinationLocalOs,
     ]
   );
 
   const sameLocalOsDisablesChecks =
-    sourceIsLocal &&
-    destinationIsLocal &&
+    sourceNeedsOs &&
+    destinationNeedsOs &&
     sourceLocalOs === destinationLocalOs;
 
   const sourceConfigured = Boolean(source?.root);
@@ -131,7 +136,7 @@ export default function MigrationSummary() {
 
   const showWindowsCompat =
     destinationConfigured &&
-    !destinationIsLocal &&
+    !destinationNeedsOs &&
     supportsWindowsCompatOverlay(destinationProviderId) &&
     pathCheckTarget !== "none";
 
@@ -313,18 +318,19 @@ export default function MigrationSummary() {
     };
   }, [migration.migrationId, updateMigration]);
 
-  // Reset local OS defaults when a local endpoint is (re)selected, until the user edits.
+  // Reset OS defaults when an OS-bearing endpoint is (re)selected, until the user edits.
+  // Local follows the browser host; SFTP defaults to Linux (typical remote server).
   useEffect(() => {
-    if (sourceIsLocal && !sourceOsDirty) {
-      setSourceLocalOs(hostOs);
+    if (sourceNeedsOs && !sourceOsDirty) {
+      setSourceLocalOs(defaultOsForService(source?.service, hostOs));
     }
-  }, [sourceIsLocal, hostOs, sourceOsDirty, source?.root?.ServiceID]);
+  }, [sourceNeedsOs, hostOs, sourceOsDirty, source?.root?.ServiceID, source?.service]);
 
   useEffect(() => {
-    if (destinationIsLocal && !destinationOsDirty) {
-      setDestinationLocalOs(hostOs);
+    if (destinationNeedsOs && !destinationOsDirty) {
+      setDestinationLocalOs(defaultOsForService(destination?.service, hostOs));
     }
-  }, [destinationIsLocal, hostOs, destinationOsDirty, destination?.root?.ServiceID]);
+  }, [destinationNeedsOs, hostOs, destinationOsDirty, destination?.root?.ServiceID, destination?.service]);
 
   useEffect(() => {
     if (!nameDirty) {
@@ -501,7 +507,7 @@ export default function MigrationSummary() {
                 : undefined
             }
             rootPath={formatMigrationPath(source?.root)}
-            showLocalOs={sourceConfigured && sourceIsLocal}
+            showLocalOs={sourceConfigured && sourceNeedsOs}
             localOs={sourceLocalOs}
             onLocalOsChange={(next) => {
               setSourceOsDirty(true);
@@ -510,7 +516,11 @@ export default function MigrationSummary() {
             localOsSelectId="source-local-os"
             localOsHelpTipId="migration-source-local-os"
             storage={srcStorage}
-            storageTipId="migration-summary-src-storage"
+            storageTipId={
+              srcStorage?.estimated
+                ? "storage-sftp-estimate"
+                : "migration-summary-src-storage"
+            }
             onSelect={() => void navigateToEndpoint("source", source)}
           />
 
@@ -535,7 +545,7 @@ export default function MigrationSummary() {
                 : undefined
             }
             rootPath={formatMigrationPath(destination?.root)}
-            showLocalOs={destinationConfigured && destinationIsLocal}
+            showLocalOs={destinationConfigured && destinationNeedsOs}
             localOs={destinationLocalOs}
             onLocalOsChange={(next) => {
               setDestinationOsDirty(true);
@@ -545,7 +555,7 @@ export default function MigrationSummary() {
             localOsNote={
               sameLocalOsDisablesChecks
                 ? LOCAL_OS_CHECKS_OFF_NOTE
-                : destinationIsLocal
+                : destinationNeedsOs
                   ? LOCAL_OS_CHECKS_ON_NOTE
                   : undefined
             }
@@ -555,7 +565,11 @@ export default function MigrationSummary() {
                 : "migration-destination-local-os-on"
             }
             storage={destStorage}
-            storageTipId="migration-summary-dst-storage"
+            storageTipId={
+              destStorage?.estimated
+                ? "storage-sftp-estimate"
+                : "migration-summary-dst-storage"
+            }
             storageWarning={
               destStorage?.available &&
               !destStorage.unlimited &&

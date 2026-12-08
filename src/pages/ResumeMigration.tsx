@@ -41,7 +41,6 @@ import {
 import { formatDate } from "../utils/fileUpload";
 import { navigationPathForStatus } from "../utils/migrationNavigation";
 import { pickOpsImport } from "../utils/opsImport";
-import { SYLOS_WIKI_URL } from "../contexts/HelpModalContext";
 import { useSelection } from "../context/SelectionContext";
 import "./ResumeMigration.css";
 
@@ -423,15 +422,7 @@ export default function ResumeMigration() {
           <p className="resume-migration__summary">
             Open a migration to continue from its last page. Import from a folder or
             upload a zip to add one (contents are copied into Sylos, not used in
-            place).{" "}
-            <a
-              className="resume-migration__link"
-              href={SYLOS_WIKI_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              How ops folders work (wiki)
-            </a>
+            place).
           </p>
         </header>
 

@@ -122,6 +122,10 @@ export function sectionNavigationPath(
       if (isDiscoveryRunPhase(phase) || phase === "failed") {
         return progressMonitorPath(migrationId, "discovery");
       }
+      // Roots chosen but discovery not started: same as resume → summary / root setup.
+      if (!isPastSetupPhase(statusData)) {
+        return navigationPathForStatus(statusData);
+      }
       return `/path-review/${migrationId}`;
     case "copy":
       if (phase === "awaiting-traversal-review") {

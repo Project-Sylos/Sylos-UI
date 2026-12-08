@@ -30,6 +30,24 @@ function fsStorageTip(): ReactNode {
   );
 }
 
+function sftpStorageEstimateTip(): ReactNode {
+  return (
+    <>
+      <p>
+        These numbers are a rough estimate for the disk behind your SFTP folder,
+        not a precise account quota.
+      </p>
+      <p>
+        Cloud services usually publish a clear used/free quota. SFTP does not
+        have one shared standard for that, so Sylos uses whatever the server can
+        report (when it can), and may fall back to a simple disk check. Free
+        space can look different from what another tool shows, and it is not
+        limited to the folder you picked.
+      </p>
+    </>
+  );
+}
+
 function discoveryRateTip(): ReactNode {
   return (
     <p>
@@ -260,9 +278,9 @@ export const TIP_REGISTRY: TipDef[] = [
     title: "Source OS",
     content: (
       <p>
-        Label which OS this local path lives on. Destination name checks follow
-        the destination OS. The source OS is only used to skip those checks when
-        both sides match.
+        Label which OS this local or SFTP path lives on. Destination name checks
+        follow the destination OS. The source OS is only used to skip those
+        checks when both sides match.
       </p>
     ),
   },
@@ -276,7 +294,7 @@ export const TIP_REGISTRY: TipDef[] = [
       <>
         <p>
           During discovery, Sylos checks each file and folder name against this
-          destination OS.
+          destination OS (local volume or SFTP host).
         </p>
         <p>
           Illegal characters, reserved names, length limits, and naming
@@ -300,8 +318,8 @@ export const TIP_REGISTRY: TipDef[] = [
         </p>
         <p>
           If the destination is actually a different OS (for example Linux files
-          going onto a Windows volume), change the destination OS here to turn
-          checks on.
+          going onto a Windows volume or Windows SFTP host), change the
+          destination OS here to turn checks on.
         </p>
       </>
     ),
@@ -321,6 +339,14 @@ export const TIP_REGISTRY: TipDef[] = [
     groupId: "migration-setup",
     title: "Destination storage",
     content: fsStorageTip(),
+  },
+  {
+    tipId: "storage-sftp-estimate",
+    category: "migration-setup-storage",
+    kind: "help",
+    groupId: "migration-setup",
+    title: "SFTP storage estimate",
+    content: sftpStorageEstimateTip(),
   },
 
   // Browse

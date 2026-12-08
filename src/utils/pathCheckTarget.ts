@@ -1,4 +1,4 @@
-/** Local filesystem OS subtypes for destination-name path rules. */
+/** OS subtypes for destination-name path rules (local FS and SFTP). */
 export type LocalOsSubtype = "linux" | "windows" | "macos";
 
 export const LOCAL_OS_SUBTYPE_OPTIONS: { value: LocalOsSubtype; label: string }[] = [
@@ -19,7 +19,7 @@ export function providerIdFromService(service?: {
 }): string {
   if (!service) return "";
   const type = normalizeProviderKey(service.type);
-  if (type === "local" || type === "spectra") return type;
+  if (type === "local" || type === "spectra" || type === "sftp") return type;
   if (type && type !== "cloud") return type;
   const id = normalizeProviderKey(service.id);
   const name = normalizeProviderKey(service.displayName);
@@ -34,6 +34,7 @@ export function providerIdFromService(service?: {
     "egnyte",
     "google_drive",
     "gdrive",
+    "sftp",
   ]) {
     if (id.includes(key) || name.includes(key)) {
       if (key === "one_drive") return "onedrive";
@@ -55,6 +56,21 @@ export function isLocalFilesystemService(service?: {
   return id === "local" || id.startsWith("local");
 }
 
+export function isSftpService(service?: { type?: string; id?: string }): boolean {
+  const type = normalizeProviderKey(service?.type);
+  if (type === "sftp") return true;
+  const id = normalizeProviderKey(service?.id);
+  return id === "sftp" || id.startsWith("sftp");
+}
+
+/** Local FS and SFTP need an explicit OS for GPL destination-name checks. */
+export function needsPathCheckOsSubtype(service?: {
+  type?: string;
+  id?: string;
+}): boolean {
+  return isLocalFilesystemService(service) || isSftpService(service);
+}
+
 /** Detect the browser/OS host for default local subtype. */
 export function detectHostLocalOs(): LocalOsSubtype {
   const platform = (navigator.platform || "").toLowerCase();
@@ -67,29 +83,29 @@ export function detectHostLocalOs(): LocalOsSubtype {
 }
 
 /**
- * Resolve engine pathCheckTarget from endpoint providers + local OS subtypes.
- * Path rules always follow the destination. Same local OS on both sides disables checks.
+ * Resolve engine pathCheckTarget from endpoint providers + OS subtypes.
+ * Path rules always follow the destination. Same OS on both OS-bearing sides disables checks.
  */
 export function resolvePathCheckTargetFromEndpoints(args: {
   sourceProvider: string;
   destinationProvider: string;
-  sourceIsLocal: boolean;
-  destinationIsLocal: boolean;
-  sourceLocalOs: LocalOsSubtype;
-  destinationLocalOs: LocalOsSubtype;
+  sourceHasOsSubtype: boolean;
+  destinationHasOsSubtype: boolean;
+  sourceOs: LocalOsSubtype;
+  destinationOs: LocalOsSubtype;
 }): string {
   const src = normalizeProviderKey(args.sourceProvider);
   const dst = normalizeProviderKey(args.destinationProvider);
 
-  if (args.destinationIsLocal) {
-    // Same local environment (e.g. linux -> linux): skip checks; subtype is still labeled.
-    if (args.sourceIsLocal && args.sourceLocalOs === args.destinationLocalOs) {
+  if (args.destinationHasOsSubtype) {
+    // Same naming rules (e.g. linux -> linux, including local↔SFTP): skip checks.
+    if (args.sourceHasOsSubtype && args.sourceOs === args.destinationOs) {
       return "none";
     }
-    return args.destinationLocalOs;
+    return args.destinationOs;
   }
 
-  // Non-local destination: skip when service types match, otherwise use destination rules.
+  // Non-OS destination: skip when service types match, otherwise use destination rules.
   if (src && dst && src === dst) return "none";
   return "auto";
 }

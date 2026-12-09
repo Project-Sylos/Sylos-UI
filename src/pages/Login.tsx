@@ -1,8 +1,8 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 
 import SylosLogo from "../components/SylosLogo";
-import { recoverPassword } from "../api/auth";
+import { recoverPassword, SHUTDOWN_NOTICE_KEY } from "../api/auth";
 import { useAuth } from "../contexts/AuthContext";
 import {
   fetchLiveMigrations,
@@ -24,6 +24,18 @@ export default function Login() {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [recoverySuccess, setRecoverySuccess] = useState<string | null>(null);
+  const [shutdownNotice, setShutdownNotice] = useState(false);
+
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem(SHUTDOWN_NOTICE_KEY) === "1") {
+        sessionStorage.removeItem(SHUTDOWN_NOTICE_KEY);
+        setShutdownNotice(true);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const from =
     (location.state as { from?: string } | null)?.from?.replace(/^\//, "") ?? "";
@@ -151,6 +163,12 @@ export default function Login() {
           </form>
         ) : (
           <form onSubmit={handleSubmit} className="auth-form">
+            {shutdownNotice && (
+              <p className="auth-form__hint">
+                Sylos is shutting down. Launch the Sylos binary again when you want to start a new
+                session.
+              </p>
+            )}
             <label>
               Username
               <input

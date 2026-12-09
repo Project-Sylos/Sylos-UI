@@ -73,8 +73,20 @@ export async function fetchCurrentUser(): Promise<SylosUser> {
   return (await response.json()) as SylosUser;
 }
 
-export async function logout(): Promise<void> {
-  await apiFetch("/api/auth/logout", { method: "POST" });
+export const SHUTDOWN_NOTICE_KEY = "sylos.shutdownNotice";
+
+export type LogoutOptions = {
+  apiShutdown?: boolean;
+};
+
+export async function logout(options: LogoutOptions = {}): Promise<void> {
+  const response = await apiFetch("/api/auth/logout", {
+    method: "POST",
+    body: JSON.stringify({ apiShutdown: options.apiShutdown === true }),
+  });
+  if (!response.ok && response.status !== 204) {
+    throw new Error(await readErrorMessage(response));
+  }
 }
 
 export async function listUsers(): Promise<SylosUser[]> {

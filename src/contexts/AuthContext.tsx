@@ -9,6 +9,7 @@ import {
   login as loginRequest,
   logout as logoutRequest,
   setupAdmin,
+  SHUTDOWN_NOTICE_KEY,
 } from "../api/auth";
 import { clearAuthToken, getAuthToken, setUnauthorizedHandler } from "../api/client";
 
@@ -18,9 +19,10 @@ interface AuthContextValue {
   needsSetup: boolean;
   recoveryOffer: RecoveryCodeOffer | null;
   clearRecoveryOffer: () => void;
+  clearSession: () => void;
   login: (username: string, password: string, remember?: boolean) => Promise<void>;
   setup: (username: string, password: string) => Promise<void>;
-  logout: () => Promise<void>;
+  logout: (options?: { apiShutdown?: boolean }) => Promise<void>;
   refresh: () => Promise<void>;
 }
 
@@ -38,13 +40,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setRecoveryOffer(null);
   }, []);
 
+  const clearSession = useCallback(() => {
+    clearAuthToken();
+    setUser(null);
+  }, []);
+
   // 401 clears browser auth only. Do not stop migrations; they keep running
   // in the Sylos process until explicitly stopped or the process exits.
   const handleUnauthorized = useCallback(() => {
-    clearAuthToken();
-    setUser(null);
+    clearSession();
     navigate("/login", { replace: true });
-  }, [navigate]);
+  }, [clearSession, navigate]);
 
   useEffect(() => {
     setUnauthorizedHandler(handleUnauthorized);
@@ -138,16 +144,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [refresh]);
 
-  // Client JWT clear only. Server logout is audit-only; migrations keep running.
-  const logout = useCallback(async () => {
-    try {
-      await logoutRequest();
-    } finally {
-      clearAuthToken();
-      setUser(null);
-      navigate("/login", { replace: true });
-    }
-  }, [navigate]);
+  // Client JWT clear after server logout audit. Migrations keep running unless
+  // the caller used apiShutdown (admin last-session process exit).
+  const logout = useCallback(
+    async (options?: { apiShutdown?: boolean }) => {
+      const apiShutdown = options?.apiShutdown === true;
+      try {
+        await logoutRequest({ apiShutdown });
+        if (apiShutdown) {
+          try {
+            sessionStorage.setItem(SHUTDOWN_NOTICE_KEY, "1");
+          } catch {
+            // ignore
+          }
+        }
+      } catch (err) {
+        if (apiShutdown) {
+          throw err;
+        }
+      } finally {
+        if (!apiShutdown) {
+          clearSession();
+          navigate("/login", { replace: true });
+        }
+      }
+      if (apiShutdown) {
+        clearSession();
+        navigate("/login", { replace: true });
+      }
+    },
+    [clearSession, navigate]
+  );
 
   const value = useMemo(
     () => ({
@@ -156,12 +183,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       needsSetup,
       recoveryOffer,
       clearRecoveryOffer,
+      clearSession,
       login,
       setup,
       logout,
       refresh,
     }),
-    [user, isLoading, needsSetup, recoveryOffer, clearRecoveryOffer, login, setup, logout, refresh]
+    [
+      user,
+      isLoading,
+      needsSetup,
+      recoveryOffer,
+      clearRecoveryOffer,
+      clearSession,
+      login,
+      setup,
+      logout,
+      refresh,
+    ]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -316,9 +316,12 @@ export default function Sidebar() {
   const [logoutConfirm, setLogoutConfirm] = useState<{
     open: boolean;
     liveIds: string[];
-  }>({ open: false, liveIds: [] });
+    offerShutdown: boolean;
+  }>({ open: false, liveIds: [], offerShutdown: false });
   const [logoutChecking, setLogoutChecking] = useState(false);
   const [logoutStopping, setLogoutStopping] = useState(false);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
+  const isAdmin = user?.role === "admin";
 
   const active = routeMigration(location);
   const activeMigrationId = active.id;
@@ -644,6 +647,7 @@ export default function Sidebar() {
                 onClick={() => {
                   void (async () => {
                     setLogoutChecking(true);
+                    setLogoutError(null);
                     try {
                       let liveIds = migrations
                         .filter((m) => isMigrationActivelyRunning(m))
@@ -654,11 +658,15 @@ export default function Sidebar() {
                             (m) => m.id
                           );
                         } catch {
-                          // List failed: sign out without a scary confirm.
+                          // List failed: continue without live IDs.
                         }
                       }
-                      if (liveIds.length > 0) {
-                        setLogoutConfirm({ open: true, liveIds });
+                      if (liveIds.length > 0 || isAdmin) {
+                        setLogoutConfirm({
+                          open: true,
+                          liveIds,
+                          offerShutdown: isAdmin === true,
+                        });
                         return;
                       }
                       await logout();
@@ -678,43 +686,92 @@ export default function Sidebar() {
       </div>
       {logoutConfirm.open ? (
         <ConfirmDialog
-          title="Sign out while migrations run?"
+          title={
+            logoutConfirm.liveIds.length > 0
+              ? "Sign out while migrations run?"
+              : logoutConfirm.offerShutdown
+                ? "Sign out of Sylos?"
+                : "Sign out?"
+          }
           message={
-            logoutConfirm.liveIds.length === 1
-              ? "One migration is still running. You can leave it going (sign back in anytime to monitor), or soft-stop it now and then sign out. Soft stop saves progress in the background after you leave."
-              : `${logoutConfirm.liveIds.length} migrations are still running. You can leave them going (sign back in anytime to monitor), or soft-stop all of them now and then sign out. Soft stop saves progress in the background after you leave.`
+            logoutConfirm.liveIds.length > 0
+              ? logoutConfirm.offerShutdown
+                ? logoutConfirm.liveIds.length === 1
+                  ? "One migration is still running. Sign out only to leave it going, or soft-stop it and shut down the Sylos process. Soft stop saves progress in the background."
+                  : `${logoutConfirm.liveIds.length} migrations are still running. Sign out only to leave them going, or soft-stop them and shut down the Sylos process. Soft stop saves progress in the background.`
+                : logoutConfirm.liveIds.length === 1
+                  ? "One migration is still running. You can leave it going (sign back in anytime to monitor), or soft-stop it now and then sign out. Soft stop saves progress in the background after you leave."
+                  : `${logoutConfirm.liveIds.length} migrations are still running. You can leave them going (sign back in anytime to monitor), or soft-stop all of them now and then sign out. Soft stop saves progress in the background after you leave.`
+              : "Leave Sylos running in the background, or sign out and shut down the API process. Shut down only works when no other users are signed in."
           }
           cancelLabel="Stay signed in"
           secondaryLabel="Sign out only"
           confirmLabel={
             logoutStopping
-              ? "Stopping…"
-              : logoutConfirm.liveIds.length === 1
-                ? "Soft-stop then sign out"
-                : "Soft-stop all then sign out"
+              ? logoutConfirm.offerShutdown
+                ? "Shutting down…"
+                : "Stopping…"
+              : logoutConfirm.offerShutdown
+                ? logoutConfirm.liveIds.length > 0
+                  ? logoutConfirm.liveIds.length === 1
+                    ? "Soft-stop and shut down"
+                    : "Soft-stop all and shut down"
+                  : "Sign out and shut down"
+                : logoutConfirm.liveIds.length === 1
+                  ? "Soft-stop then sign out"
+                  : "Soft-stop all then sign out"
           }
-          confirmTone="magenta"
+          confirmTone={logoutConfirm.offerShutdown ? "danger" : "magenta"}
           onCancel={() => {
             if (logoutStopping) return;
-            setLogoutConfirm({ open: false, liveIds: [] });
+            setLogoutError(null);
+            setLogoutConfirm({ open: false, liveIds: [], offerShutdown: false });
           }}
           onSecondary={() => {
             if (logoutStopping) return;
-            setLogoutConfirm({ open: false, liveIds: [] });
+            setLogoutError(null);
+            setLogoutConfirm({ open: false, liveIds: [], offerShutdown: false });
             void logout();
           }}
           onConfirm={() => {
             if (logoutStopping) return;
             void (async () => {
               setLogoutStopping(true);
+              setLogoutError(null);
               try {
-                await softStopMigrationsById(logoutConfirm.liveIds);
+                if (logoutConfirm.liveIds.length > 0) {
+                  await softStopMigrationsById(logoutConfirm.liveIds);
+                }
+                if (logoutConfirm.offerShutdown) {
+                  await logout({ apiShutdown: true });
+                } else {
+                  await logout();
+                }
+                setLogoutConfirm({ open: false, liveIds: [], offerShutdown: false });
+              } catch (err) {
+                setLogoutError(
+                  err instanceof Error
+                    ? err.message
+                    : "Could not shut down Sylos."
+                );
               } finally {
-                setLogoutConfirm({ open: false, liveIds: [] });
                 setLogoutStopping(false);
-                await logout();
               }
             })();
+          }}
+        />
+      ) : null}
+      {logoutError ? (
+        <ConfirmDialog
+          title="Could not shut down"
+          message={logoutError}
+          cancelLabel="Close"
+          confirmLabel="Sign out only"
+          confirmTone="magenta"
+          onCancel={() => setLogoutError(null)}
+          onConfirm={() => {
+            setLogoutError(null);
+            void logout();
           }}
         />
       ) : null}

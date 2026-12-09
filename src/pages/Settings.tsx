@@ -17,6 +17,7 @@ import {
 } from "../api/oauthApps";
 import { clearAuthToken } from "../api/client";
 import { useRecoveryCode } from "../contexts/RecoveryCodeContext";
+import ConfirmDialog from "../components/ConfirmDialog";
 import DestructiveConfirmDialog from "../components/CleanSlateDialog";
 import SettingsUsersSection from "../components/SettingsUsersSection";
 import "../components/SettingsUsersSection.css";
@@ -48,11 +49,13 @@ type SettingsProps = {
 
 export default function Settings({ onClose, initialSection = null }: SettingsProps) {
   const contentRef = useRef<HTMLDivElement>(null);
-  const { user, refresh } = useAuth();
+  const { user, refresh, logout } = useAuth();
   const { theme, setTheme } = useTheme();
   const { preferences, updatePreferences } = usePreferences();
   const [activeSection, setActiveSection] = useState<SettingsSection>("appearance");
-  const [dangerDialog, setDangerDialog] = useState<"clear-migrations" | "wipe-install" | null>(null);
+  const [dangerDialog, setDangerDialog] = useState<
+    "clear-migrations" | "wipe-install" | "shutdown-server" | null
+  >(null);
   const [dangerBusy, setDangerBusy] = useState(false);
   const [dangerMessage, setDangerMessage] = useState<string | null>(null);
   const [oauthHealthIssues, setOauthHealthIssues] = useState(false);
@@ -102,6 +105,20 @@ export default function Settings({ onClose, initialSection = null }: SettingsPro
       await refresh();
     } catch (err) {
       setDangerMessage(err instanceof Error ? err.message : "Failed to wipe install data.");
+    } finally {
+      setDangerBusy(false);
+    }
+  };
+
+  const handleShutdownServer = async () => {
+    setDangerBusy(true);
+    setDangerMessage(null);
+    try {
+      await logout({ apiShutdown: true });
+      setDangerDialog(null);
+      onClose();
+    } catch (err) {
+      setDangerMessage(err instanceof Error ? err.message : "Failed to shut down Sylos.");
     } finally {
       setDangerBusy(false);
     }
@@ -460,6 +477,22 @@ export default function Settings({ onClose, initialSection = null }: SettingsPro
                   Wipe all user data
                 </button>
               </div>
+
+              <div className="settings__subsection">
+                <h2 className="settings__subsection-title">Shut down Sylos</h2>
+                <p className="settings__subsection-description">
+                  Sign out this admin session and stop the Sylos process. All other users must
+                  already be signed out. Running migrations are soft-stopped during shutdown.
+                </p>
+                <button
+                  type="button"
+                  className="settings__danger-button settings__danger-button--severe"
+                  onClick={() => setDangerDialog("shutdown-server")}
+                  disabled={dangerBusy}
+                >
+                  Shut down server
+                </button>
+              </div>
             </div>
           )}
 
@@ -574,6 +607,24 @@ export default function Settings({ onClose, initialSection = null }: SettingsPro
           busy={dangerBusy}
           onCancel={() => setDangerDialog(null)}
           onConfirm={() => void handleWipeInstall()}
+        />
+      )}
+
+      {dangerDialog === "shutdown-server" && (
+        <ConfirmDialog
+          title="Shut down Sylos?"
+          message="Are you sure? This signs you out and stops the Sylos API process. Other users must already be signed out. Running migrations are soft-stopped, then the process exits."
+          cancelLabel="Cancel"
+          confirmLabel={dangerBusy ? "Shutting down…" : "Shut down"}
+          confirmTone="danger"
+          onCancel={() => {
+            if (dangerBusy) return;
+            setDangerDialog(null);
+          }}
+          onConfirm={() => {
+            if (dangerBusy) return;
+            void handleShutdownServer();
+          }}
         />
       )}
     </section>

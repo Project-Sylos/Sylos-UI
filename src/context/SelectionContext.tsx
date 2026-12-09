@@ -10,6 +10,7 @@ import {
 } from "react";
 
 import { fetchServices } from "../api/services";
+import { useAuth } from "../contexts/AuthContext";
 import { usePreferences } from "../contexts/PreferencesContext";
 import { getPresetRootForServiceType } from "../data/presetRoots";
 import { RootInfo } from "../types/migrations";
@@ -174,6 +175,7 @@ function buildPersistedSetup(
 }
 
 export function SelectionProvider({ children }: { children: ReactNode }) {
+  const { user, isLoading: authLoading } = useAuth();
   const { isLoading: prefsLoading, preferencesRevision } = usePreferences();
   const [services, setServices] = useState<ServiceDescriptor[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -216,13 +218,22 @@ export function SelectionProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  // Refetch after prefs are loaded/saved so Spectra gating on the API stays in sync.
+  // Services require auth; do not hit /api/services on the login/setup screens.
   useEffect(() => {
+    if (authLoading) {
+      return;
+    }
+    if (!user) {
+      setServices([]);
+      setError(null);
+      setLoading(false);
+      return;
+    }
     if (prefsLoading) {
       return;
     }
     void loadServices();
-  }, [prefsLoading, preferencesRevision, loadServices]);
+  }, [authLoading, user, prefsLoading, preferencesRevision, loadServices]);
 
   useEffect(() => {
     if (hydratedRef.current || loading) {
